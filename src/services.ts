@@ -27,7 +27,7 @@ const addSharingButton = (
       .addEventListener('submit', function () {
         console.log('Opening in popup')
         window.open('', 'bibbot', 'width=600,height=400,resizeable,scrollbars')
-        this.target = 'bibbot_postpopup'
+        this.target = 'bibbot'
       })
   }, 100)
 }
