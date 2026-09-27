@@ -1807,6 +1807,70 @@ const sites: Sites = {
       sourceNames: ['Nürnberger Nachrichten'],
     },
   },
+  'bnn.de': {
+    testSetup: async (page) => {
+      try {
+        const consent =
+          '.cmpboxbtn.cmpboxbtnyes, #cmpwelcomebtnyes, button.cmpboxbtnyes'
+        const btn = await page.waitForSelector(consent, { timeout: 4000 })
+        if (btn) await btn.click()
+      } catch {
+        // no consent banner found or already dismissed
+      }
+    },
+    examples: [
+      {
+        url: 'https://bnn.de/mittelbaden/rastatt/dudenhoeffer-zur-liste-des-grauens-der-kurs-von-mercedes-ist-nicht-beinhart-sondern-realistisch',
+        selectors: {
+          query:
+            '"in Deutschland Mehrarbeit ohne Lohnausgleich Autoexperte Ferdinand Dudenhöffer ordnet die Gründe und Folgen"',
+        },
+      },
+    ],
+    selectors: {
+      query: makeQueryFunc([
+        '.article__standfirst .intro',
+        '.article__standfirst p',
+        '.intro',
+        'p.intro',
+      ]),
+      headline: 'h1.headline, h1',
+      date: (root) => {
+        const ldJson = root.querySelector('script[type="application/ld+json"]')
+        if (ldJson?.textContent) {
+          try {
+            const data = JSON.parse(ldJson.textContent)
+            if (data.datePublished) {
+              return data.datePublished
+            }
+          } catch {
+            // ignore JSON parse errors
+          }
+        }
+        return (
+          root.querySelector('time[datetime]')?.getAttribute('datetime') ??
+          root.querySelector('time')?.textContent?.trim() ??
+          ''
+        )
+      },
+      paywall: 'section.paywall, .paywall__content, .paywall',
+      main: ['.article__body', '.article__standfirst', 'article.article--full'],
+    },
+    start: (root, paywall) => {
+      if (paywall) {
+        paywall.setAttribute('style', 'display: none !important')
+      }
+    },
+    waitOnLoad: 800,
+    source: 'genios.de',
+    sourceParams: {
+      dbShortcut: 'BNN',
+      sourceNames: ['Badische Neueste Nachrichten'],
+    },
+  },
 }
 
+sites['www.bnn.de'] = sites['bnn.de']
+
 export default sites
+

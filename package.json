@@ -37,6 +37,7 @@
     "test-sites": "npx playwright test tests/sites.spec.ts --reporter list",
     "test-extension": "npx playwright test tests/extension.spec.ts --reporter dot --headed",
     "test": "npx playwright test",
+    "pack": "npm run build && python pack.py",
     "version": "gsed -i '4s/\"version\": \".*\",/\"version\": \"'\"$(jq -r .version package.json)\"'\",/' manifest.json && git add manifest.json",
     "prepare": "husky"
   },
