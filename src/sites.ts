@@ -859,10 +859,12 @@ const sites: Sites = {
     },
     source: 'genios.de',
     sourceParams: {
-      dbShortcut: 'FAZ,FAS',
+      dbShortcut: 'FAZ,FAS,FAZN,FPLU',
       sourceNames: [
-        'Frankfurter Allgemeine Zeitung',
-        'Frankfurter Allgemeine Sonntagszeitung',
+        'F.A.Z. Frankfurter Allgemeine Zeitung (FAZ)',
+        'Frankfurter Allgemeine Sonntagszeitung (FAS)',
+        'FAZ.NET',
+        'FAZ.NET F+',
       ],
     },
   },
@@ -885,6 +887,7 @@ const sites: Sites = {
     },
     insertAfterMain: true,
     waitOnLoad: 1000,
+    dateRange: [4, 3], // print edition can appear two days after the online article
     source: 'genios.de',
     sourceParams: {
       dbShortcut: 'STZ',
