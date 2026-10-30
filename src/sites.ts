@@ -1733,14 +1733,14 @@ const sites: Sites = {
         url: 'https://www.augsburger-allgemeine.de/augsburg/nahverkehr-oepnv-augsburg-takt-city-zone-gratis-parkgebuehren-114901170',
         selectors: {
           query:
-            '"Entscheidung zur Zukunft des Nahverkehrs in Augsburg wird vor der Sommerpause nicht mehr"',
+            '"hat Florian Freund SPD ihn versprochen als OB kämpft er dafür dieses Versprechen"',
         },
       },
     ],
     selectors: {
       query: makeQueryFunc('#article-body-paid-content > p'),
       date: 'time',
-      paywall: '#piano-inline-paywall',
+      paywall: '#piano-inline-bottom',
       main: '#article-body-paid-content',
     },
     source: 'genios.de',
