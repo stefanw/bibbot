@@ -145,6 +145,9 @@ class Extractor implements ExtractorInterface {
     let date
     if (dateValue.match(/(\d{4})-(\d{2})-(\d{2})/)) {
       date = new Date(dateValue)
+      if (isNaN(date.getTime())) {
+        return defaultValue
+      }
     } else {
       let match = dateValue.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})/)
       if (!match) {
@@ -196,7 +199,13 @@ class Extractor implements ExtractorInterface {
   }
 
   extractArticleInfo(): ArticleInfo {
-    const articleInfoSelectors = ['query', 'edition', 'date']
+    const articleInfoSelectors = [
+      'query',
+      'headline',
+      'teaser',
+      'edition',
+      'date',
+    ]
     const articleInfo: RawArticleInfo = {}
     for (const key of articleInfoSelectors) {
       if (this.site.selectors[key]) {
@@ -207,6 +216,8 @@ class Extractor implements ExtractorInterface {
     }
     return {
       query: articleInfo.query,
+      headline: articleInfo.headline,
+      teaser: articleInfo.teaser,
       edition: articleInfo.edition,
       ...this.extractDateQuery(articleInfo.date, this.site.dateRange || [4, 1]),
     }

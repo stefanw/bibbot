@@ -1,16 +1,25 @@
 import * as browser from 'webextension-polyfill'
-import { Action, ActionCode, Actions } from './types.js'
+import {
+  Action,
+  ActionCode,
+  Actions,
+  ArticleInfo,
+  GeniosResultCandidate,
+} from './types.js'
 
 import { STATUS_MESSAGE } from './const.js'
 import converters from './converters.js'
+import { selectBestGeniosMatch } from './genios_match.js'
 
 class TabRunner {
   tabId: number
   userData: object
+  articleInfo?: ArticleInfo
 
-  constructor(tabId, userData) {
+  constructor(tabId, userData, articleInfo?: ArticleInfo) {
     this.tabId = tabId
     this.userData = userData
+    this.articleInfo = articleInfo
   }
 
   async runActions(actions: Actions) {
@@ -131,6 +140,97 @@ class TabRunner {
           document.location.href = document.querySelector(selector).href
         },
         args: [action.href],
+      }
+    } else if ('selectBestMatch' in action) {
+      const cfg = action.selectBestMatch
+      return {
+        localFunc: async (runner: TabRunner) => {
+          const execResult = await (
+            chrome.scripting || browser.scripting
+          ).executeScript({
+            target: {
+              tabId: runner.tabId,
+            },
+            func: (
+              linkSelector: string,
+              cardSelector: string,
+              titleSelector: string,
+              supertitleSelector: string,
+              previewSelector: string,
+            ): GeniosResultCandidate[] => {
+              const links = Array.from(
+                document.querySelectorAll<HTMLAnchorElement>(linkSelector),
+              )
+              return links
+                .map((linkEl) => {
+                  const card = cardSelector
+                    ? linkEl.closest(cardSelector) || linkEl.parentElement
+                    : linkEl.parentElement
+                  const titleEl =
+                    linkEl.querySelector(titleSelector) ||
+                    card?.querySelector(titleSelector)
+                  const supertitleEl = supertitleSelector
+                    ? card?.querySelector(supertitleSelector)
+                    : null
+                  const previewEl = previewSelector
+                    ? linkEl.querySelector(previewSelector) ||
+                      card?.querySelector(previewSelector)
+                    : null
+                  return {
+                    href: linkEl.href || '',
+                    title: titleEl?.textContent?.trim() || '',
+                    supertitle: supertitleEl?.textContent?.trim() || '',
+                    preview: previewEl?.textContent?.trim() || '',
+                  }
+                })
+                .filter((item) => item.href.length > 0)
+            },
+            args: [
+              cfg.linkSelector,
+              cfg.cardSelector || '',
+              cfg.titleSelector,
+              cfg.supertitleSelector || '',
+              cfg.previewSelector || '',
+            ],
+          })
+
+          const candidates: GeniosResultCandidate[] =
+            execResult[0]?.result || []
+          if (candidates.length === 0) {
+            throw new Error(cfg.failure || 'Artikel nicht gefunden')
+          }
+
+          const { best, scored } = selectBestGeniosMatch(
+            candidates,
+            runner.articleInfo,
+          )
+          console.log(
+            'BibBot Genios match candidates:',
+            scored.map((s) => ({
+              title: s.candidate.title,
+              passed: s.passed,
+              score: Number(s.score.toFixed(3)),
+              matched: `${s.matchedCount}/${s.totalKeywords}`,
+            })),
+          )
+
+          if (!best) {
+            throw new Error(
+              cfg.failure || 'Kein passender Artikel bei Genios gefunden',
+            )
+          }
+
+          await (chrome.scripting || browser.scripting).executeScript({
+            target: {
+              tabId: runner.tabId,
+            },
+            func: (url: string) => {
+              document.location.href = url
+            },
+            args: [best.candidate.href],
+          })
+          return true
+        },
       }
     } else if ('captcha' in action) {
       return {

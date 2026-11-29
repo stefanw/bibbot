@@ -4,6 +4,7 @@ import {
   getConsentCdnSetup,
 } from './test_utils.js'
 
+import { isValidSearchQuery } from './genios_match.js'
 import { PartialSite, Sites } from './types.js'
 
 const QUOTES = /["„].*["„]/
@@ -57,11 +58,325 @@ const makeQueryFunc = (
     for (const sel of selector) {
       const el = node.querySelector(sel)
       if (el) {
-        return extractQuery(el as HTMLElement, quoted, startSlice, endSlice)
+        const query = extractQuery(
+          el as HTMLElement,
+          quoted,
+          startSlice,
+          endSlice,
+        )
+        if (query) {
+          return query
+        }
       }
     }
     return ''
   }
+}
+
+const getDocumentRoot = (node: HTMLElement | Document): Document | HTMLElement =>
+  node.ownerDocument || node
+
+const normalizeWhitespace = (text?: string | null): string =>
+  (text || '').replace(/\s+/g, ' ').trim()
+
+const cleanHeadlineQuery = (text: string, maxWords = 20): string => {
+  const cleaned = normalizeWhitespace(text)
+    .replace(/["„“”«»‚‘’!:?;'/()–—]/g, ' ')
+    .replace(/(((?<!\d)[,.])|([,.](?!\d)))/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) {
+    return ''
+  }
+  return cleaned.split(' ').slice(0, maxWords).join(' ')
+}
+
+const getJsonLdNewsArticle = (
+  node: HTMLElement | Document,
+): Record<string, unknown> | null => {
+  const doc = getDocumentRoot(node)
+  const scripts = Array.from(
+    doc.querySelectorAll('script[type="application/ld+json"]'),
+  )
+  for (const script of scripts) {
+    try {
+      const parsed = JSON.parse(script.textContent || '')
+      const items = Array.isArray(parsed) ? parsed : [parsed]
+      for (const item of items) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          (item['@type'] === 'NewsArticle' || item['@type'] === 'Article')
+        ) {
+          return item as Record<string, unknown>
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+  }
+  return null
+}
+
+const getSpiegelHeadline = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  // 1. Semantic article intro heading (main headline span, independent of Tailwind utility classes)
+  const domSelectors = [
+    'article header[data-area="intro"] h2 > span:nth-of-type(2)',
+    'article header h2 > span:nth-of-type(2)',
+    'article header[data-area="intro"] h2',
+    'article header h2',
+  ]
+  for (const sel of domSelectors) {
+    const el = root.querySelector(sel)
+    const text = normalizeWhitespace(el?.textContent)
+    if (text) {
+      return text
+    }
+  }
+
+  // 2. OpenGraph / Twitter title meta tags
+  const metaSelectors = [
+    'meta[property="og:title"]',
+    'meta[name="twitter:title"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    ).replace(/\s*[-|–]\s*DER SPIEGEL$/i, '')
+    if (content) {
+      return content
+    }
+  }
+
+  // 3. JSON-LD NewsArticle headline
+  const ld = getJsonLdNewsArticle(root)
+  if (ld && typeof ld.headline === 'string') {
+    const headline = normalizeWhitespace(ld.headline)
+    const colonIdx = headline.indexOf(': ')
+    if (colonIdx !== -1) {
+      const afterColon = headline.slice(colonIdx + 2).trim()
+      if (afterColon.split(' ').length >= 3) {
+        return afterColon
+      }
+    }
+    if (headline) {
+      return headline
+    }
+  }
+
+  // 4. Fallback to article h1
+  return normalizeWhitespace(root.querySelector('article h1')?.textContent)
+}
+
+const getSpiegelTeaser = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+  const metaSelectors = [
+    'meta[name="description"]',
+    'meta[property="og:description"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    )
+    if (content) {
+      return content
+    }
+  }
+
+  const domSelectors = [
+    'article header[data-area="intro"] .RichText',
+    'article header[data-area="intro"] p',
+    'article header .RichText',
+  ]
+  for (const sel of domSelectors) {
+    const text = normalizeWhitespace(root.querySelector(sel)?.textContent)
+    if (text) {
+      return text
+    }
+  }
+  return ''
+}
+
+const getSpiegelDate = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  const timeEl =
+    root.querySelector('article header time[datetime]') ||
+    root.querySelector('article time[datetime]') ||
+    root.querySelector('time[datetime]')
+  if (timeEl) {
+    const dt = normalizeWhitespace(timeEl.getAttribute('datetime'))
+    if (dt) {
+      return dt
+    }
+    const text = normalizeWhitespace(timeEl.textContent)
+    if (text) {
+      return text
+    }
+  }
+
+  const metaSelectors = [
+    'meta[name="date"]',
+    'meta[property="article:published_time"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    )
+    if (content) {
+      return content
+    }
+  }
+
+  const ld = getJsonLdNewsArticle(root)
+  if (ld) {
+    const ldDate = ld.datePublished || ld.dateCreated
+    if (typeof ldDate === 'string' && ldDate.trim()) {
+      return ldDate.trim()
+    }
+  }
+
+  return normalizeWhitespace(
+    (root.querySelector('article time') || root.querySelector('time'))
+      ?.textContent,
+  )
+}
+
+const getFazHeadline = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  // 1. Visible FAZ article headline (matches Genios article title most accurately)
+  const visibleCandidates = [
+    'article header [data-external-selector="header-title"]',
+    '[data-external-selector="header-title"]',
+  ]
+  for (const sel of visibleCandidates) {
+    const text = normalizeWhitespace(root.querySelector(sel)?.textContent)
+    if (text && isValidSearchQuery(cleanHeadlineQuery(text))) {
+      return text
+    }
+  }
+
+  // 2. OpenGraph title meta tag
+  const ogTitle = normalizeWhitespace(
+    doc.querySelector('meta[property="og:title"]')?.getAttribute('content'),
+  ).replace(/\s*[|–-]\s*F\.?A\.?Z\.?(?:\.NET)?$/i, '')
+  if (ogTitle && isValidSearchQuery(cleanHeadlineQuery(ogTitle))) {
+    return ogTitle
+  }
+
+  // 3. JSON-LD NewsArticle headline
+  const ld = getJsonLdNewsArticle(root)
+  if (ld && typeof ld.headline === 'string') {
+    const headline = normalizeWhitespace(ld.headline)
+    if (headline && isValidSearchQuery(cleanHeadlineQuery(headline))) {
+      return headline
+    }
+  }
+
+  // 4. Semantic DOM fallbacks (h1, header h2 without screen-reader paywall label)
+  const h1Text = normalizeWhitespace(
+    (root.querySelector('article h1') || root.querySelector('h1'))?.textContent,
+  )
+  if (h1Text) {
+    return h1Text
+  }
+
+  const h2Text = normalizeWhitespace(
+    root.querySelector('article header h2')?.textContent,
+  ).replace(/^FAZ\+\s*\([^)]*\)\s*;\s*/i, '')
+  if (h2Text) {
+    return h2Text
+  }
+
+  return normalizeWhitespace(
+    root.querySelector('[data-external-selector="header-title"]')?.textContent,
+  )
+}
+
+const getFazTeaser = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  const domTeaser = normalizeWhitespace(
+    (
+      root.querySelector(
+        'article header [data-external-selector="header-teaser"]',
+      ) || root.querySelector('[data-external-selector="header-teaser"]')
+    )?.textContent,
+  )
+  if (domTeaser) {
+    return domTeaser
+  }
+
+  const metaSelectors = [
+    'meta[name="description"]',
+    'meta[property="og:description"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    )
+    if (content) {
+      return content
+    }
+  }
+
+  const ld = getJsonLdNewsArticle(root)
+  if (ld && typeof ld.description === 'string') {
+    return normalizeWhitespace(ld.description)
+  }
+
+  return ''
+}
+
+const getFazDate = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  // Skip non-date <time> elements such as reading duration ("3m")
+  const timeEls = Array.from(
+    root.querySelectorAll('article header time[datetime], article time[datetime], time[datetime]'),
+  )
+  for (const timeEl of timeEls) {
+    const dt = normalizeWhitespace(timeEl.getAttribute('datetime'))
+    if (dt && /\d{4}-\d{2}-\d{2}/.test(dt)) {
+      return dt
+    }
+  }
+
+  const ld = getJsonLdNewsArticle(root)
+  if (ld) {
+    const ldDate = ld.datePublished || ld.dateCreated
+    if (typeof ldDate === 'string' && ldDate.trim()) {
+      return ldDate.trim()
+    }
+  }
+
+  const metaSelectors = [
+    'meta[property="article:published_time"]',
+    'meta[name="date"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    )
+    if (content) {
+      return content
+    }
+  }
+
+  const fallbackTimes = Array.from(
+    root.querySelectorAll('article time, time'),
+  )
+  for (const timeEl of fallbackTimes) {
+    const text = normalizeWhitespace(timeEl.textContent)
+    if (text && /\d{1,2}\.\d{1,2}\.\d{4}/.test(text)) {
+      return text
+    }
+  }
+
+  return ''
 }
 
 const removeClass = (node: HTMLElement, className: string) => {
@@ -134,22 +449,26 @@ const sites: Sites = {
         url: 'https://www.spiegel.de/politik/deutschland/klara-geywitz-ueber-sanierungspflicht-von-immobilien-neuen-wohnraum-und-fluechtlinge-a-6aeb319e-fc25-4efa-a0cf-66e10ed49969',
         selectors: {
           query:
-            'nicht ohne Ordnungsrecht gehen wenn wir die Klimaziele erreichen wollen«',
+            'Es wird nicht ohne Ordnungsrecht gehen wenn wir die Klimaziele erreichen wollen',
+        },
+      },
+      {
+        url: 'https://www.spiegel.de/start/arbeitsmarkt-fuer-welche-jungen-akademiker-die-jobsuche-immer-schwerer-wird-a-003279ec-e410-4a3d-830a-666366670b74',
+        selectors: {
+          query:
+            'Für welche Akademiker die Jobsuche immer schwerer wird und wer noch gute Chancen hat',
         },
       },
     ],
     selectors: {
-      query: makeQueryFunc(
-        [
-          '.leading-tight span:not(:first-child), .leading-none .leading-normal, h2 span:not(:first-child) span:not(:first-child)',
-          '.leading-loose',
-        ],
-        false,
-      ),
-      date: 'time',
-      main: 'article section.relative',
+      query: (root) =>
+        cleanHeadlineQuery(getSpiegelHeadline(root) || getSpiegelTeaser(root)),
+      headline: getSpiegelHeadline,
+      teaser: getSpiegelTeaser,
+      date: getSpiegelDate,
+      main: ['article [data-area="body"]', 'article section.relative', 'article'],
       paywall:
-        "div[data-component='Paywall'], div[data-target-id='paywall'], div[data-area='paywall']",
+        "article [data-area='paywall'], div[data-area='paywall'], div[data-component='Paywall'], div[data-target-id='paywall'], div[data-target-id*='paywall']",
     },
     mimic: (content) => {
       return `
@@ -173,6 +492,81 @@ const sites: Sites = {
         'uniSPIEGEL',
         'LiteraturSPIEGEL',
         'SPIEGEL Bestseller',
+      ],
+    },
+  },
+  'www.faz.net': {
+    examples: [
+      {
+        url: 'https://www.faz.net/premium/weltwirtschaft/weltwissen/deutsche-mittelstaendler-testen-die-maerkte-in-afrika-accg-201716005.html',
+        selectors: {
+          query: 'Die Hidden Champions von Afrika',
+        },
+      },
+      {
+        url: 'https://www.faz.net/aktuell/wirtschaft/die-fetten-jahre-sind-vorbei-hans-werner-sinn-ueber-die-zukunft-deutschlands-accg-201716573.html',
+        selectors: {
+          query: 'Die fetten Jahre sind vorbei',
+        },
+      },
+    ],
+    selectors: {
+      query: (root) =>
+        cleanHeadlineQuery(getFazHeadline(root) || getFazTeaser(root)),
+      headline: getFazHeadline,
+      teaser: getFazTeaser,
+      date: getFazDate,
+      main: [
+        'article [data-external-selector="body-elements"]',
+        'article [data-selector="body-elements-container"]',
+        'article',
+      ],
+      paywall:
+        '.wall.paywall, #faz-paywall, [data-external-selector*="paywall-article"]',
+    },
+    start: (root, paywall) => {
+      if (paywall) {
+        paywall.style.display = 'none'
+      }
+      const body = root.querySelector(
+        'article [data-external-selector="body-elements"]',
+      ) as HTMLElement | null
+      if (body) {
+        body.style.position = 'static'
+        body.style.height = 'auto'
+        body.style.maxHeight = 'none'
+        body.style.overflow = 'visible'
+      }
+    },
+    mimic: (content, main) => {
+      const samplePara = main.querySelector(
+        '[data-selector="body-paragraph"]',
+      ) as HTMLElement | null
+      const pClass = samplePara
+        ? samplePara.className.replace(/\bdropcap\b/g, '').trim()
+        : 'p1 sm:p1-medium pb-[20px]'
+      const styled = content.replace(
+        /<p>/g,
+        `<p class="${pClass}" style="margin-bottom: 1.25rem; line-height: 1.65;">`,
+      )
+      return `
+      <div data-selector="body-elements-container" style="max-width: 43rem; margin: 0 auto; padding: 0 1.25rem;">
+        ${styled}
+      </div>
+      `
+    },
+    dateRange: [7, 2],
+    source: 'genios.de',
+    waitOnLoad: 1000,
+    sourceParams: {
+      dbShortcut: 'FPLU,FAZN,FAZ,FAS,FAZE,FAQ',
+      sourceNames: [
+        'FAZ.NET F+',
+        'FAZ.NET',
+        'F.A.Z. Frankfurter Allgemeine Zeitung (FAZ)',
+        'Frankfurter Allgemeine Sonntagszeitung (FAS)',
+        'F.A.Z. Einspruch',
+        'Frankfurter Allgemeine Quarterly',
       ],
     },
   },

@@ -47,12 +47,16 @@ type ParagraphStyle = {
 
 export type RawArticleInfo = {
   query?: string
+  headline?: string
+  teaser?: string
   edition?: string
   date?: string
 }
 
 export type ArticleInfo = {
   query?: string
+  headline?: string
+  teaser?: string
   edition?: string
   dateStart?: string
   dateEnd?: string
@@ -82,6 +86,7 @@ export interface PartialSite {
     loader?: ElementSelector
     date?: StringSelector
     headline?: StringSelector
+    teaser?: StringSelector
     edition?: StringSelector
   }
   start?: (root: HTMLElement, paywall: HTMLElement) => boolean | void
@@ -200,6 +205,22 @@ export type FuncAction = {
 export type HrefAction = {
   href: string
 }
+export type GeniosResultCandidate = {
+  href: string
+  title: string
+  supertitle?: string
+  preview?: string
+}
+export type SelectBestMatchAction = {
+  selectBestMatch: {
+    linkSelector: string
+    cardSelector?: string
+    titleSelector: string
+    supertitleSelector?: string
+    previewSelector?: string
+    failure?: string
+  }
+}
 export type FailOnMissingAction = {
   failOnMissing: string
   failure: string
@@ -225,6 +246,7 @@ export type Action =
   | MessageAction
   | UrlAction
   | HrefAction
+  | SelectBestMatchAction
   | FailOnMissingAction
   | CaptchaAction
   | ExtractAction
@@ -242,7 +264,13 @@ export type FillActionCode = {
 }
 
 export type LocalActionCode = {
-  localFunc: (siteBot: TabRunner) => void | ((sourceBot: SourceBot) => void)
+  localFunc: (
+    siteBot: TabRunner,
+  ) =>
+    | void
+    | boolean
+    | Promise<void | boolean>
+    | ((sourceBot: SourceBot) => void)
 }
 
 export type ActionCode =
