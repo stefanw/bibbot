@@ -50,6 +50,8 @@
     {
       "matches": [
         "https://www.spiegel.de/*",
+        "https://www.faz.net/*",
+        "https://faz.net/*",
         "https://www.zeit.de/*",
         "https://www.wiwo.de/*",
         "https://www.welt.de/*",
