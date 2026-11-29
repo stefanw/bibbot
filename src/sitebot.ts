@@ -191,7 +191,7 @@ class SiteBot implements SiteBotInterface {
 
     if (event.type === FAILED_MESSAGE) {
       this.hideLoading()
-      this.fail()
+      this.fail(event.message)
       return
     }
     if (event.type === SUCCESS_MESSAGE) {
@@ -203,8 +203,14 @@ class SiteBot implements SiteBotInterface {
     throw new Error('Unknown message type')
   }
 
-  fail() {
-    this.shadow.querySelector(`#${MESSAGE_ID}`).innerHTML = FAILED_HTML
+  fail(message?: string) {
+    const messageEl = this.shadow.querySelector(`#${MESSAGE_ID}`)
+    messageEl.innerHTML = FAILED_HTML
+    if (message) {
+      const reasonEl = document.createElement('p')
+      reasonEl.textContent = message
+      messageEl.prepend(reasonEl)
+    }
     this.showPaywall()
   }
 

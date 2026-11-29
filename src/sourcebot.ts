@@ -1,6 +1,7 @@
 import * as browser from 'webextension-polyfill'
 
 import { FAILED_MESSAGE, STATUS_MESSAGE, SUCCESS_MESSAGE } from './const.js'
+import { isValidSearchQuery } from './genios_match.js'
 import providers from './providers.js'
 import sources from './sources.js'
 import TabRunner from './tabrunner.js'
@@ -82,6 +83,15 @@ class SourceBot {
   }
 
   async run() {
+    if (
+      (this.sourceId === 'genios.de' || this.sourceId === 'old.genios.de') &&
+      !isValidSearchQuery(this.articleInfo?.query)
+    ) {
+      this.fail(
+        'Suchanfrage leer oder zu kurz (mindestens 2 sinnvolle Wörter erforderlich)',
+      )
+      return
+    }
     const url = this.makeUrl(this.provider.start || this.source.start)
     const tab = await browser.tabs.create({
       url,
@@ -89,7 +99,7 @@ class SourceBot {
     })
     this.tabId = tab.id
     console.log('tab created', tab.id)
-    this.tabRunner = new TabRunner(tab.id, this.userData)
+    this.tabRunner = new TabRunner(tab.id, this.userData, this.articleInfo)
     browser.tabs.onUpdated.addListener(this.onTabUpdated)
   }
 
@@ -178,14 +188,14 @@ class SourceBot {
     let result
     let skipWait = false
     for (let action of actions) {
-      action = this.handleAction(action)
-      if (action === null) {
-        continue
-      }
       try {
+        action = this.handleAction(action)
+        if (action === null) {
+          continue
+        }
         result = await this.tabRunner.runAction(action)
       } catch (e) {
-        this.fail(e.toString())
+        this.fail(e instanceof Error ? e.message : String(e))
         return
       }
       if (typeof result === 'function') {

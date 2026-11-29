@@ -57,11 +57,190 @@ const makeQueryFunc = (
     for (const sel of selector) {
       const el = node.querySelector(sel)
       if (el) {
-        return extractQuery(el as HTMLElement, quoted, startSlice, endSlice)
+        const query = extractQuery(
+          el as HTMLElement,
+          quoted,
+          startSlice,
+          endSlice,
+        )
+        if (query) {
+          return query
+        }
       }
     }
     return ''
   }
+}
+
+const getDocumentRoot = (node: HTMLElement | Document): Document | HTMLElement =>
+  node.ownerDocument || node
+
+const normalizeWhitespace = (text?: string | null): string =>
+  (text || '').replace(/\s+/g, ' ').trim()
+
+const cleanHeadlineQuery = (text: string, maxWords = 20): string => {
+  const cleaned = normalizeWhitespace(text)
+    .replace(/["„“”«»‚‘’!:?;'/()–—]/g, ' ')
+    .replace(/(((?<!\d)[,.])|([,.](?!\d)))/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!cleaned) {
+    return ''
+  }
+  return cleaned.split(' ').slice(0, maxWords).join(' ')
+}
+
+const getJsonLdNewsArticle = (
+  node: HTMLElement | Document,
+): Record<string, unknown> | null => {
+  const doc = getDocumentRoot(node)
+  const scripts = Array.from(
+    doc.querySelectorAll('script[type="application/ld+json"]'),
+  )
+  for (const script of scripts) {
+    try {
+      const parsed = JSON.parse(script.textContent || '')
+      const items = Array.isArray(parsed) ? parsed : [parsed]
+      for (const item of items) {
+        if (
+          item &&
+          typeof item === 'object' &&
+          (item['@type'] === 'NewsArticle' || item['@type'] === 'Article')
+        ) {
+          return item as Record<string, unknown>
+        }
+      }
+    } catch {
+      // Ignore malformed JSON-LD blocks
+    }
+  }
+  return null
+}
+
+const getSpiegelHeadline = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  // 1. Semantic article intro heading (main headline span, independent of Tailwind utility classes)
+  const domSelectors = [
+    'article header[data-area="intro"] h2 > span:nth-of-type(2)',
+    'article header h2 > span:nth-of-type(2)',
+    'article header[data-area="intro"] h2',
+    'article header h2',
+  ]
+  for (const sel of domSelectors) {
+    const el = root.querySelector(sel)
+    const text = normalizeWhitespace(el?.textContent)
+    if (text) {
+      return text
+    }
+  }
+
+  // 2. OpenGraph / Twitter title meta tags
+  const metaSelectors = [
+    'meta[property="og:title"]',
+    'meta[name="twitter:title"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    ).replace(/\s*[-|–]\s*DER SPIEGEL$/i, '')
+    if (content) {
+      return content
+    }
+  }
+
+  // 3. JSON-LD NewsArticle headline
+  const ld = getJsonLdNewsArticle(root)
+  if (ld && typeof ld.headline === 'string') {
+    const headline = normalizeWhitespace(ld.headline)
+    const colonIdx = headline.indexOf(': ')
+    if (colonIdx !== -1) {
+      const afterColon = headline.slice(colonIdx + 2).trim()
+      if (afterColon.split(' ').length >= 3) {
+        return afterColon
+      }
+    }
+    if (headline) {
+      return headline
+    }
+  }
+
+  // 4. Fallback to article h1
+  return normalizeWhitespace(root.querySelector('article h1')?.textContent)
+}
+
+const getSpiegelTeaser = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+  const metaSelectors = [
+    'meta[name="description"]',
+    'meta[property="og:description"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    )
+    if (content) {
+      return content
+    }
+  }
+
+  const domSelectors = [
+    'article header[data-area="intro"] .RichText',
+    'article header[data-area="intro"] p',
+    'article header .RichText',
+  ]
+  for (const sel of domSelectors) {
+    const text = normalizeWhitespace(root.querySelector(sel)?.textContent)
+    if (text) {
+      return text
+    }
+  }
+  return ''
+}
+
+const getSpiegelDate = (root: HTMLElement): string => {
+  const doc = getDocumentRoot(root)
+
+  const timeEl =
+    root.querySelector('article header time[datetime]') ||
+    root.querySelector('article time[datetime]') ||
+    root.querySelector('time[datetime]')
+  if (timeEl) {
+    const dt = normalizeWhitespace(timeEl.getAttribute('datetime'))
+    if (dt) {
+      return dt
+    }
+    const text = normalizeWhitespace(timeEl.textContent)
+    if (text) {
+      return text
+    }
+  }
+
+  const metaSelectors = [
+    'meta[name="date"]',
+    'meta[property="article:published_time"]',
+  ]
+  for (const sel of metaSelectors) {
+    const content = normalizeWhitespace(
+      doc.querySelector(sel)?.getAttribute('content'),
+    )
+    if (content) {
+      return content
+    }
+  }
+
+  const ld = getJsonLdNewsArticle(root)
+  if (ld) {
+    const ldDate = ld.datePublished || ld.dateCreated
+    if (typeof ldDate === 'string' && ldDate.trim()) {
+      return ldDate.trim()
+    }
+  }
+
+  return normalizeWhitespace(
+    (root.querySelector('article time') || root.querySelector('time'))
+      ?.textContent,
+  )
 }
 
 const removeClass = (node: HTMLElement, className: string) => {
@@ -134,22 +313,26 @@ const sites: Sites = {
         url: 'https://www.spiegel.de/politik/deutschland/klara-geywitz-ueber-sanierungspflicht-von-immobilien-neuen-wohnraum-und-fluechtlinge-a-6aeb319e-fc25-4efa-a0cf-66e10ed49969',
         selectors: {
           query:
-            'nicht ohne Ordnungsrecht gehen wenn wir die Klimaziele erreichen wollen«',
+            'Es wird nicht ohne Ordnungsrecht gehen wenn wir die Klimaziele erreichen wollen',
+        },
+      },
+      {
+        url: 'https://www.spiegel.de/start/arbeitsmarkt-fuer-welche-jungen-akademiker-die-jobsuche-immer-schwerer-wird-a-003279ec-e410-4a3d-830a-666366670b74',
+        selectors: {
+          query:
+            'Für welche Akademiker die Jobsuche immer schwerer wird und wer noch gute Chancen hat',
         },
       },
     ],
     selectors: {
-      query: makeQueryFunc(
-        [
-          '.leading-tight span:not(:first-child), .leading-none .leading-normal, h2 span:not(:first-child) span:not(:first-child)',
-          '.leading-loose',
-        ],
-        false,
-      ),
-      date: 'time',
-      main: 'article section.relative',
+      query: (root) =>
+        cleanHeadlineQuery(getSpiegelHeadline(root) || getSpiegelTeaser(root)),
+      headline: getSpiegelHeadline,
+      teaser: getSpiegelTeaser,
+      date: getSpiegelDate,
+      main: ['article [data-area="body"]', 'article section.relative', 'article'],
       paywall:
-        "div[data-component='Paywall'], div[data-target-id='paywall'], div[data-area='paywall']",
+        "article [data-area='paywall'], div[data-area='paywall'], div[data-component='Paywall'], div[data-target-id='paywall'], div[data-target-id*='paywall']",
     },
     mimic: (content) => {
       return `
