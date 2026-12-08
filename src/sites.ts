@@ -573,11 +573,49 @@ const sites: Sites = {
     },
   },
   'www.waz.de': {
+    examples: [
+      {
+        url: 'https://www.waz.de/lokales/essen/article413883758/problem-schwimmbad-in-essen-geschlossen-fast-400-stunden-unterricht-fallen-aus.html',
+        selectors: {
+          query: '"Fast 400 Stunden Unterricht fallen aus"',
+        },
+      },
+      {
+        url: 'https://www.waz.de/lokales/moers-und-umland/article413601473/dirk-schauenberg-ein-jahr-im-amt-als-quereinsteiger-ist-das-anspruchsvoll.html',
+        selectors: {
+          query: '"Als Quereinsteiger ist das anspruchsvoll"',
+        },
+      },
+      {
+        url: 'https://www.waz.de/wirtschaft/article413879714/thyssenkrupp-marinekonzern-tkms-verlegt-sitz-von-essen-nach-hamburg.html',
+        selectors: {
+          query: '"Marinekonzern TKMS verlegt Sitz von Essen nach Hamburg"',
+        },
+      },
+      {
+        url: 'https://www.waz.de/wirtschaft/article413796519/hkm-schliesst-seine-anlage-wuerde-am-liebsten-mein-leben-lang-hier-bleiben.html',
+        selectors: {
+          query: '"Würde am liebsten mein Leben lang hier bleiben"',
+        },
+      },
+    ],
     selectors: {
-      query: 'h2',
+      query: (root) => {
+        const headline =
+          root.querySelector('article h2, article h1')?.textContent?.trim() ||
+          root.querySelector('meta[property="og:title"]')?.getAttribute('content')?.trim() ||
+          document.title.replace(/\s+[-|]\s+WAZ$/, '').trim()
+        const quote = headline.match(/[„“"]([^„“”"]+)[“”"]/)
+        if (quote) {
+          return `"${quote[1]}"`
+        }
+        const parts = headline.split(':')
+        const remainder = parts.slice(1).join(':').trim()
+        return remainder.split(/\s+/).length >= 3 ? `"${remainder}"` : headline
+      },
       date: 'time',
-      paywall: '#paywall-container',
-      main: '.article__header__intro',
+      paywall: '#paywall-container, [data-target-id="article-paywall-slot"]',
+      main: 'article .article-body',
     },
     source: 'genios.de',
     sourceParams: {
