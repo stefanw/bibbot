@@ -46,9 +46,15 @@ const sources: Sources = {
         { event: { selector: '#ad_fo_el_1', event: 'input' } },
         { fill: { selector: '#ad_fo_el_2', key: 'options.password' } },
         { event: { selector: '#ad_fo_el_2', event: 'input' } },
-        { click: '#ad_fo_el_termsAndConditions' },
-        { click: '#ad_fo_el_privacyPolicy' },
-        { click: '#ad_fo_el_rememberMe' },
+        {
+          click:
+            '#ad_fo_el_termsAndConditions, label.checkbox-component:has(a[href*="allgemeine-geschaeftsbedingungen"]) input',
+        },
+        {
+          click:
+            '#ad_fo_el_privacyPolicy, label.checkbox-component:has(a[href*="datenschutzerklaerung"]) input',
+        },
+        { click: '#ad_fo_el_rememberMe', optional: true },
         { click: '#submit' },
       ],
     ],
