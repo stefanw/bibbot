@@ -123,6 +123,77 @@ const KSTA: PartialSite = {
   source: 'genios.de',
 }
 
+// Tamedia unitycms template (tagesanzeiger.ch, bernerzeitung.ch, derbund.ch,
+// landbote.ch): shared article ids across domains. The lead paragraph sits
+// in article > div.ContentHead > p.lead, so the selector must use descendant
+// semantics ('article p span', see #754). The query uses makeQueryFunc
+// instead of the raw lead text for the same reason (punctuation in leads).
+const TAMEDIA: PartialSite = {
+  selectors: {
+    query: makeQueryFunc('article p span', false),
+    date: 'time',
+    paywall: '#piano-premium',
+    main: 'article',
+  },
+  mimic: (content, main) => {
+    const className = main.parentNode?.querySelector('article p')?.className
+    return content.replace(/<p>/g, `<p class="${className}">`)
+  },
+  insertContent: (siteBot, main, content) => {
+    siteBot.hideBot()
+    const paras = main.parentNode?.querySelectorAll(
+      'article figure + p, article p + p',
+    )
+    Array.from(paras ?? []).forEach((p) => p.remove())
+    main.innerHTML += content
+  },
+  source: 'genios.de',
+}
+
+// CH Media Janus CMS (tagblatt.ch and sister papers): shared article ids
+// (ld.<id>), articles appear in several regional Genios databases at once
+// (verified 2026-12-20: Lütisburg article in STG, TOTA, TGZ, WILZ, APZT).
+// The paywall UI (.paywall-wrapper) is injected client-side (Limio), hence
+// waitOnLoad. The print text diverges from the online text (rewrites and
+// hyphenation in the page layout), so the query uses only the first 10
+// words of the lead (verified 2026-12-20 against Genios).
+const CHM: PartialSite = {
+  selectors: {
+    query: makeQueryFunc('article p', false, 0, 10),
+    date: 'time@datetime',
+    paywall: '.paywall-wrapper',
+    main: 'article.js-main-article',
+  },
+  // Without a matching class the inserted paragraphs render as browser-default
+  // 16px sans-serif; the site body text is 25px chm-serif. The first `article
+  // p` is the lead, which carries the body typography classes.
+  paragraphStyle: {
+    selector: 'article p',
+  },
+  insertContent: (siteBot, main, content) => {
+    siteBot.hideBot()
+    main.querySelectorAll('.paywall-wrapper, .paywall-limio').forEach((el) => el.remove())
+    // #article-header carries a transparent-to-white gradient over its whole
+    // box (the paywall teaser fade); it would wash out the inserted full
+    // text, so the before:* classes are removed here.
+    const header = document.querySelector('#article-header')
+    if (header) {
+      header.classList.remove(
+        ...Array.from(header.classList).filter((c) => c.startsWith('before:')),
+      )
+      // article.js-main-article is a flex row container: bare <p> tags
+      // appended to it become stretched flex items. The body text flows in
+      // #article-header's parent element instead.
+      const target = header.parentElement ?? main
+      target.innerHTML += content
+      return
+    }
+    main.innerHTML += content
+  },
+  waitOnLoad: 5000,
+  source: 'genios.de',
+}
+
 const sites: Sites = {
   'www.spiegel.de': {
     testSetup: getConsentCdnSetup({
@@ -738,14 +809,26 @@ const sites: Sites = {
     },
   },
   'www.tagesanzeiger.ch': {
+    examples: [
+      {
+        url: 'https://www.tagesanzeiger.ch/migros-148-filialen-nach-verkaeufen-von-micasa-und-co-weg-628136857612',
+        selectors: {
+          query:
+            'hat sich radikal verschlankt Was passierte mit den abgestossenen Formaten Und was mit',
+        },
+      },
+    ],
     selectors: {
-      query: 'article > p span',
+      // the lead sits in article > div.ContentHead > p.lead (not a direct
+      // child of article), and makeQueryFunc strips punctuation that breaks
+      // the Genios query, see #754
+      query: makeQueryFunc('article p span', false),
       date: 'time',
       paywall: '#piano-premium',
       main: 'article',
     },
     mimic: (content, main) => {
-      const className = main.parentNode?.querySelector('article > p')?.className
+      const className = main.parentNode?.querySelector('article p')?.className
       return content.replace(/<p>/g, `<p class="${className}">`)
     },
     insertContent: (siteBot, main, content) => {
@@ -761,6 +844,156 @@ const sites: Sites = {
       dbShortcut: 'TAG,TAS',
       sourceNames: ['Tages-Anzeiger', 'Tages-Anzeiger SonntagsZeitung'],
     },
+  },
+  // Tamedia sister papers, same unitycms template as tagesanzeiger.ch with
+  // shared article ids. TAG/TAS serve as fallback for Sunday content
+  // (SonntagsZeitung); verified 2026-12-20 with the Migros article, which
+  // only appears in TAG/TAS, not in BERN.
+  // Note: zuonline.ch (Zürcher Unterländer) redirects to
+  // tagesanzeiger.ch/zuercherunterland and is therefore covered by the TA
+  // entry above.
+  'www.bernerzeitung.ch': {
+    ...TAMEDIA,
+    sourceParams: {
+      dbShortcut: 'BERN,TAG,TAS',
+      sourceNames: [
+        'Berner Zeitung',
+        'Tages-Anzeiger',
+        'Tages-Anzeiger SonntagsZeitung',
+      ],
+    },
+    examples: [
+      {
+        url: 'https://www.bernerzeitung.ch/migros-148-filialen-nach-verkaeufen-von-micasa-und-co-weg-628136857612',
+        selectors: {
+          query:
+            'hat sich radikal verschlankt Was passierte mit den abgestossenen Formaten Und was mit',
+        },
+      },
+    ],
+  },
+  'www.derbund.ch': {
+    ...TAMEDIA,
+    sourceParams: {
+      dbShortcut: 'BUND,TAG,TAS',
+      sourceNames: [
+        'Der Bund',
+        'Tages-Anzeiger',
+        'Tages-Anzeiger SonntagsZeitung',
+      ],
+    },
+  },
+  'www.landbote.ch': {
+    ...TAMEDIA,
+    sourceParams: {
+      dbShortcut: 'LAB,TAG,TAS',
+      sourceNames: [
+        'Landbote',
+        'Tages-Anzeiger',
+        'Tages-Anzeiger SonntagsZeitung',
+      ],
+    },
+  },
+  // CH Media regional papers, see CHM base config above.
+  // 'Schweiz am Wochenende' (Saturday insert) is distributed via the
+  // regional portals and has no editorial website of its own.
+  'www.tagblatt.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'STG',
+      sourceNames: ['St.Galler Tagblatt', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.thurgauerzeitung.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'TGZ',
+      sourceNames: ['Thurgauer Zeitung', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.appenzellerzeitung.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'APZT',
+      sourceNames: ['Appenzeller Zeitung', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.wilerzeitung.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'WILZ',
+      sourceNames: ['Wiler Zeitung', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.toggenburgertagblatt.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'TOTA',
+      sourceNames: ['Toggenburger Tagblatt', 'Schweiz am Wochenende'],
+    },
+    examples: [
+      {
+        url: 'https://www.toggenburgertagblatt.ch/ostschweiz/toggenburg/luetisburg-bleibt-finanziell-ein-problemfall-im-toggenburg-ld.4282863',
+        selectors: {
+          query:
+            'Bis vor drei Jahren rühmte sich die Brückengemeinde Lütisburg als',
+        },
+      },
+    ],
+  },
+  'www.aargauerzeitung.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'AGZ',
+      sourceNames: ['Aargauer Zeitung', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.luzernerzeitung.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'NLZ',
+      sourceNames: ['Luzerner Zeitung', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.zugerzeitung.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'ZUGP',
+      sourceNames: ['Zuger Presse', 'Schweiz am Wochenende'],
+    },
+  },
+  'www.zofingertagblatt.ch': {
+    ...CHM,
+    sourceParams: {
+      dbShortcut: 'ZOTA',
+      sourceNames: ['Zofinger Tagblatt', 'Schweiz am Wochenende'],
+    },
+  },
+  // Augsburger Allgemeine: Piano/Tinypass paywall with the marker already
+  // in the server-side HTML. Most content is free; the paper prints Mon-Sat
+  // only, so weekend articles reach Genios with a delay. Query verified
+  // 2026-12-20 via reverse lookup (3/3 round trips, incl. paywalled article).
+  'www.augsburger-allgemeine.de': {
+    selectors: {
+      query: makeQueryFunc('#article-body-paid-content p', false),
+      date: 'time@datetime',
+      paywall: '#piano-inline-paywall',
+      main: '#article-body-paid-content',
+    },
+    source: 'genios.de',
+    sourceParams: {
+      dbShortcut: 'AAUG',
+      sourceNames: ['Augsburger Allgemeine'],
+    },
+    examples: [
+      {
+        url: 'https://www.augsburger-allgemeine.de/augsburg/tourismusmanager-goetz-beck-geht-in-rente-wie-er-augsburg-zur-sehenswuerdigkeit-machte-3-115894156',
+        selectors: {
+          query:
+            'sie wieder die großen Visionen die Götz Beck in knapp 30 Jahren so',
+        },
+      },
+    ],
   },
   'www.falter.at': {
     testSetup: async (page) => {
