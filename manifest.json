@@ -110,7 +110,20 @@
         "https://www.saarbruecker-zeitung.de/*",
         "https://www.idowa.de/*",
         "https://www.aachener-zeitung.de/*",
-        "https://www.nn.de/*"
+        "https://www.nn.de/*",
+        "https://www.bernerzeitung.ch/*",
+        "https://www.derbund.ch/*",
+        "https://www.landbote.ch/*",
+        "https://www.tagblatt.ch/*",
+        "https://www.thurgauerzeitung.ch/*",
+        "https://www.appenzellerzeitung.ch/*",
+        "https://www.wilerzeitung.ch/*",
+        "https://www.toggenburgertagblatt.ch/*",
+        "https://www.aargauerzeitung.ch/*",
+        "https://www.luzernerzeitung.ch/*",
+        "https://www.zugerzeitung.ch/*",
+        "https://www.zofingertagblatt.ch/*",
+        "https://www.augsburger-allgemeine.de/*"
       ],
       "js": [
         "build/content.js"
