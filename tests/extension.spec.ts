@@ -1,14 +1,17 @@
 import { expect, test } from './fixtures'
 
+// zeit.de blocks automated access, so the content-script test uses a
+// berliner-zeitung article instead (the test is about the BibBot flow,
+// not the site; verified 2026-12-20).
 const EXAMPLE_URL =
-  'https://www.zeit.de/2021/11/soziale-ungleichheit-identitaetspolitik-diskriminierung-armut-bildung'
+  'https://www.berliner-zeitung.de/mensch-metropole/unterwegs-mit-der-mutter-des-satans-der-sprengstoff-mann-vom-bahnhof-neukoelln-li.2326828'
 
 test('content script', async ({ page, context }) => {
   const serviceWorkerPromise = context.waitForEvent('serviceworker')
 
   await page.goto(EXAMPLE_URL)
   const shadowNode = await page
-    .locator('.article-body > div:last-child')
+    .locator('.bibbot-shadow-host')
     .first()
   const shadowHTML = await shadowNode.evaluate(
     (node) => node.shadowRoot.innerHTML,
