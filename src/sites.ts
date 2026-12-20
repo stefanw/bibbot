@@ -145,7 +145,14 @@ const TAMEDIA: PartialSite = {
       'article figure + p, article p + p',
     )
     Array.from(paras ?? []).forEach((p) => p.remove())
-    main.innerHTML += content
+    // unitycms renders `article` as a multi-column CSS grid: bare <p>
+    // children land in single narrow tracks and print text would render
+    // as thin staggered columns (verified 2026-12-20 on bernerzeitung.ch).
+    // One full-span wrapper keeps the paragraphs flowing normally.
+    const wrapper = document.createElement('div')
+    wrapper.style.gridColumn = '1 / -1'
+    wrapper.innerHTML = content
+    main.appendChild(wrapper)
   },
   source: 'genios.de',
 }
