@@ -139,13 +139,12 @@ const sites: Sites = {
       },
     ],
     selectors: {
-      query: makeQueryFunc(
-        [
-          '.leading-tight span:not(:first-child), .leading-none .leading-normal, h2 span:not(:first-child) span:not(:first-child)',
-          '.leading-loose',
-        ],
-        false,
-      ),
+      // The teaser/subtitle lives in article h2 > span.align-middle (verified
+      // across news, opinion and sport articles 2026-12-20). The previous
+      // selector matched empty layout spans first, and since makeQueryFunc
+      // takes the first match, the Genios query came out empty (wrong article
+      // inserted, see #748, #696, #493).
+      query: makeQueryFunc(['article h2 span.align-middle', '.leading-loose'], false),
       date: 'time',
       main: 'article section.relative',
       paywall:
