@@ -74,6 +74,8 @@ class SiteBot implements SiteBotInterface {
       loadingArea = this.extractor.getMainContentArea()
     }
     const shadowHost = document.createElement('div')
+    // stable hook for tests (tests/extension.spec.ts)
+    shadowHost.classList.add('bibbot-shadow-host')
 
     loadingArea.parentNode.insertBefore(shadowHost, loadingArea.nextSibling)
 

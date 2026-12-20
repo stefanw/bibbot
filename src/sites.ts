@@ -442,9 +442,9 @@ const sites: Sites = {
       },
     ],
     selectors: {
-      query: makeQueryFunc(['#articleBody']),
-      main: '#articleBody',
-      paywall: 'div[class*="soft-paywall_wrapper"]',
+      query: makeQueryFunc('.prose p'),
+      main: 'article .prose',
+      paywall: 'div#paywall-tabs',
     },
     waitOnLoad: 500,
     source: 'genios.de',
@@ -531,12 +531,12 @@ const sites: Sites = {
         url: 'https://www.noz.de/lokales/hasbergen/artikel/im-angesicht-des-kriegs-ausstellung-am-augustaschacht-hasbergen-23451387',
         selectors: {
           query:
-            '"angemessen in der Gedenkstätte Augustaschacht in Hasbergen eine Ausstellung zur Erinnerung an die"',
+            '"an die verstorbenen Kriegsgefangenen legten die Teilnehmer der Gedenkveranstaltung am Augustaschacht Blumen nieder"',
         },
       },
     ],
     selectors: {
-      query: makeQueryFunc('p.w-600'),
+      query: makeQueryFunc('.picture__text'),
       main: '.content--group__section:last-child',
       date: '[itemprop="datePublished"]',
       paywall: '.paywall',
@@ -885,7 +885,7 @@ const sites: Sites = {
         url: 'https://www.stimme.de/regional/region/informationsfreiheit-wenn-in-akten-blaettern-10000-euro-kostet-art-4598515',
         selectors: {
           query:
-            '"simpel Max Kronmüller aus Lehrensteinsfeld will über die Plattform Frag den Staat wissen"',
+            '"die Schwarz-Stiftung Wenn in Akten blättern 10.000 Euro kostet"',
         },
       },
     ],
@@ -895,7 +895,9 @@ const sites: Sites = {
       root.querySelector('.paywall-element style')?.remove()
     },
     selectors: {
-      query: makeQueryFunc('.art-detail__abstract'),
+      // body is server-side truncated behind the Piano paywall (no lead
+      // paragraph in the DOM); the headline is the best available query
+      query: makeQueryFunc('h1'),
       date: 'time',
       paywall: '.paywall-element',
       main: '.art-text',
@@ -1052,15 +1054,15 @@ const sites: Sites = {
         url: 'https://www.kleinezeitung.at/steiermark/weiz/6100137/Gefaehrlicher-Trend_Uebelkeit-Herzrasen_Nikotinbeutel-machen-bei',
         selectors: {
           query:
-            '"Skruf Faro Lyft und Velo riechen nach Menthol oder Minze und erinnern in"',
+            '"aber nicht minder gefährlich Seit zwei Jahren sind sogenannte Nic-Bags im Vormarsch Da"',
         },
       },
     ],
     selectors: {
-      query: makeQueryFunc('.article-body p'),
+      query: makeQueryFunc('p.klz-text-article-lead'),
       date: 'time',
       paywall: '#pianoPaywall',
-      main: '.article-body div',
+      main: 'section.klz-article-content-type-main',
     },
     source: 'genios.de',
     sourceParams: {
@@ -1079,7 +1081,9 @@ const sites: Sites = {
       },
     ],
     selectors: {
-      query: makeQueryFunc('article h2', false),
+      // startSlice 1: commentary headlines carry a "Kommentar:" kicker,
+      // which should stay out of the query (verified 2026-12-20)
+      query: makeQueryFunc('article h2', false, 1),
       date: 'time',
       paywall: '#paywall-container',
       main: '.article-body',
@@ -1102,10 +1106,10 @@ const sites: Sites = {
       },
     ],
     selectors: {
-      query: makeQueryFunc('.elementor-widget-theme-post-content'),
+      query: makeQueryFunc('section#main p'),
       date: '.elementor-post-info__item--type-date',
-      paywall: '#paywall',
-      main: '.elementor-widget-theme-post-content > .elementor-widget-container > div > div',
+      paywall: '#poool-widget',
+      main: 'section#main',
     },
     start: (root) => {
       const p = root.querySelector('.paywall-fade')
