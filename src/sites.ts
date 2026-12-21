@@ -22,7 +22,10 @@ const createQuery = (
   startSlice = START_SLICE,
   endSlice = END_SLICE,
 ) => {
+  // Non-breaking spaces (e.g. in NZZ typography) would glue words together
+  // and shift the slice; normalize them to plain spaces first.
   let query = text
+    .replace(/\u00a0/g, ' ')
     .split(' ')
     .slice(startSlice, endSlice)
     .join(' ')
@@ -1583,13 +1586,53 @@ const sites: Sites = {
   },
   'www.nzz.ch': {
     selectors: {
-      query: makeQueryFunc('.articlecomponent.text'),
+      // NZZ switched its article template in 2026-12 (verified 2026-12-20
+      // against ld.10087289): body paragraphs carry only "articlecomponent"
+      // (the separate "text" token is gone), the registration wall lives in
+      // #paywall_container inside div.barrier (old .dynamic-regwall is gone)
+      // and the headline is a plain h1 inside section[data-nzz-tid="article"]
+      // (old .headline__title is gone).
+      query: makeQueryFunc('p.articlecomponent'),
       date: 'time',
-      headline: '.headline__title',
-      main: '.articlecomponent.text',
-      paywall: '.dynamic-regwall',
+      headline: 'section[data-nzz-tid="article"] h1',
+      main: 'section[data-nzz-tid="article"]',
+      paywall: '#paywall_container, .dynamic-regwall',
     },
     waitOnLoad: 1500,
+    insertContent: (siteBot, main, content) => {
+      siteBot.hideBot()
+      // Keep the article header widget (h1, byline, date) and replace
+      // everything below it (paywalled body, wall barrier, subscription
+      // cards) with the library text, styled like the site's paragraphs.
+      const header = main.querySelector(':scope > div[id^="id-doc"]')
+      const example = main.querySelector('p.articlecomponent')
+      const className = example ? example.className : ''
+      let node = header ? header.nextSibling : main.firstChild
+      while (node) {
+        const next = node.nextSibling
+        node.remove()
+        node = next
+      }
+      const container = document.createElement('div')
+      container.innerHTML = content
+      container.querySelectorAll('p').forEach((p) => {
+        if (className) {
+          p.className = className
+        }
+      })
+      while (container.firstChild) {
+        main.appendChild(container.firstChild)
+      }
+    },
+    examples: [
+      {
+        url: 'https://www.nzz.ch/wirtschaft/275-prozent-die-ezb-erhoeht-die-leitzinsen-zum-dritten-mal-in-diesem-jahr-ld.10087289',
+        selectors: {
+          query:
+            '"Zentralbank hebt die Leitzinsen zum dritten Mal in diesem Jahr um einen Viertelprozentpunkt"',
+        },
+      },
+    ],
     source: 'genios.de',
     sourceParams: {
       dbShortcut: 'NZZ,NZZS',
